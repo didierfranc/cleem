@@ -1,0 +1,10 @@
+// Signing for Cleem. Shared defaults only: put your own team in Signing.local.xcconfig (gitignored):
+//
+//   cp Config/Signing.local.xcconfig.example Config/Signing.local.xcconfig
+//
+// The simulator needs no team. The Mac app also builds without Xcode: see `app/build-app.sh`.
+
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = dev.cleem.app
+
+#include? "Signing.local.xcconfig"

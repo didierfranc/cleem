@@ -1,0 +1,7 @@
+// Copy to Signing.local.xcconfig (gitignored) and fill in your Apple developer team ID.
+// Find it in Xcode › Settings › Accounts, or on developer.apple.com › Membership.
+
+DEVELOPMENT_TEAM = ABCDE12345
+
+// App IDs are unique across all teams: the team suffix keeps yours from clashing with someone else's.
+PRODUCT_BUNDLE_IDENTIFIER = dev.cleem.app.$(DEVELOPMENT_TEAM)

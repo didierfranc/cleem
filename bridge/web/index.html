@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
+<title>Cleem</title>
+<!-- Page served by the Cleem Bridge stick (http://cleem.local). Same interface as the Cleem app:
+     zones, mode, schedules and Expert Mode. Every write is built and validated by the stick. -->
+<style>
+:root {
+  --bg: #f4f6fb; --bg2: #e9eef9; --card: #fff; --text: #1d1d1f; --muted: #6e6e73; --faint: #a1a1a6;
+  --sep: rgba(60,60,67,.18); --fill: rgba(120,120,128,.12); --fill2: rgba(120,120,128,.2);
+  --accent: #0a84ff; --green: #30a14e; --orange: #f08c00; --blue: #0a7cff; --teal: #12a4b4; --red: #e5383b;
+  --material: rgba(255,255,255,.72); --shadow: 0 4px 12px rgba(0,0,0,.08);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --round: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --bg2: #1a1f2b; --card: #232429; --text: #f5f5f7; --muted: #98989d; --faint: #636366;
+    --sep: rgba(84,84,88,.6); --fill: rgba(120,120,128,.24); --fill2: rgba(120,120,128,.36);
+    --material: rgba(40,40,46,.72); --shadow: 0 4px 12px rgba(0,0,0,.35);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: var(--text); background: linear-gradient(var(--bg), var(--bg2)) fixed;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.mono { font-family: var(--mono); }
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.125em; }
+
+/* --- Top bar ------------------------------------------------------------------------------ */
+.top {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
+  padding: max(14px, env(safe-area-inset-top)) 20px 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.top .spacer { flex: 1; }
+.top .brand { font-weight: 600; font-size: 15px; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
+.iconbtn {
+  border: 0; background: var(--material); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  cursor: pointer; box-shadow: 0 0 0 .5px var(--sep); font-size: 16px; backdrop-filter: blur(10px);
+}
+.iconbtn:hover { background: var(--fill2); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); margin: 0 4px; transition: opacity .3s; flex: none; }
+.dot.ok { background: var(--green); } .dot.busy { background: var(--orange); } .dot.sync { opacity: .55; }
+
+/* Mode picker, like ModePicker */
+.modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--material); box-shadow: 0 0 0 .5px var(--sep); backdrop-filter: blur(10px); }
+.modes button {
+  border: 0; background: none; border-radius: 999px; padding: 6px 12px; cursor: pointer; display: flex; align-items: center; gap: 6px;
+  white-space: nowrap;
+}
+.modes button:hover:not(.on):not(:disabled) { background: var(--fill); }
+.modes button.on { color: #fff; font-weight: 600; }
+.modes button:disabled { cursor: default; }
+.modes .spin { margin: 0 6px; }
+.mode-heat { background: var(--orange) !important; } .mode-cool { background: var(--blue) !important; }
+.mode-dry { background: var(--teal) !important; } .mode-fan { background: #8e8e93 !important; }
+
+/* "⋯" menu */
+.menu { position: relative; }
+.menu .pop {
+  position: absolute; right: 0; top: 42px; min-width: 220px; background: var(--card); border-radius: 12px; padding: 5px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.2), 0 0 0 .5px var(--sep); z-index: 20;
+}
+.pop button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.pop button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.pop button:disabled { color: var(--faint); cursor: default; }
+.pop hr { border: 0; border-top: 1px solid var(--sep); margin: 5px 4px; }
+
+/* --- Zones -------------------------------------------------------------------------------- */
+main { padding: 4px 20px 24px; max-width: 1280px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.tile {
+  position: relative; background: var(--card); border-radius: 22px; padding: 16px; box-shadow: var(--shadow), inset 0 0 0 .5px var(--sep);
+  overflow: hidden; display: flex; flex-direction: column; gap: 12px; transition: filter .25s;
+}
+.tile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(135deg, var(--tint, transparent), transparent 70%); opacity: .18; pointer-events: none; }
+.tile.off { filter: saturate(0); }
+.tile > * { position: relative; }
+.row { display: flex; align-items: center; gap: 10px; }
+.tile .name { font-weight: 600; font-size: 15px; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tile .status { font-size: 12px; color: var(--muted); }
+.power { width: 30px; height: 30px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; background: var(--fill); color: var(--muted); font-size: 15px; flex: none; }
+.power.on { background: var(--accent); color: #fff; }
+.power:disabled, .round:disabled { opacity: .4; cursor: default; }
+.temp { font: 600 44px/1 var(--round); letter-spacing: -.5px; white-space: nowrap; }
+.temp small { font: 500 19px var(--round); color: var(--muted); margin-left: 2px; }
+.target { margin-left: auto; padding: 8px 10px; border-radius: 14px; background: var(--fill); text-align: center; transition: opacity .25s; }
+.target.dim { opacity: .45; }
+.target .lbl { font-size: 10px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.target .val { font: 600 20px var(--round); min-width: 56px; display: inline-block; font-variant-numeric: tabular-nums; }
+.target .val.pending { color: var(--accent); }
+.round { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--card); box-shadow: inset 0 0 0 1px var(--sep); cursor: pointer; font-size: 12px; display: inline-grid; place-items: center; vertical-align: middle; }
+.meta { display: flex; gap: 12px; font-size: 11px; color: var(--muted); align-items: center; }
+.meta .progress { margin-left: auto; color: var(--orange); }
+.placeholder { display: grid; place-items: center; min-height: 60vh; text-align: center; gap: 14px; }
+.placeholder h2 { font-size: 20px; margin: 0; font-weight: 600; }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--fill2); border-top-color: var(--muted); animation: spin 1s linear infinite; margin: 0 auto; }
+.spinner.small { width: 14px; height: 14px; border-width: 2px; display: inline-block; vertical-align: middle; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--material); font-weight: 500; }
+.iconbtn.alert { position: relative; }
+.iconbtn.alert::after { content: ""; position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--material); }
+.notes { width: 300px; padding: 4px; }
+.note { display: flex; gap: 10px; padding: 8px; align-items: flex-start; font-size: 13px; }
+.note svg.i { flex: none; width: 18px; height: 18px; color: var(--accent); margin-top: 1px; }
+.note b { font-family: var(--mono); letter-spacing: 1px; white-space: nowrap; }
+.qrbox { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 10px; }
+.qrbox svg.qr { border-radius: 6px; display: block; }
+.qrbox b { font-size: 15px; }
+.notice { margin: 0 auto 16px; max-width: 640px; padding: 12px 16px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 .5px var(--sep); display: flex; gap: 12px; align-items: center; }
+.notice svg.i { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.notice b { font-family: var(--mono); font-size: 16px; letter-spacing: 1px; white-space: nowrap; }
+
+/* --- Sheets, forms -------------------------------------------------------------------------- */
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 30; display: grid; place-items: center; padding: 16px; }
+.sheet { background: var(--bg); border-radius: 16px; width: min(640px, 100%); max-height: min(88vh, 900px); display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.35); overflow: hidden; }
+.sheet header, .pane > header, .pane-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--sep); }
+.sheet header h3, .pane > header h3, .pane-head h3 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
+.sheet .body { overflow: auto; padding: 16px; flex: 1; }
+.sheet footer, .pane > footer { padding: 8px 16px; border-top: 1px solid var(--sep); font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.btn { border: 0; border-radius: 7px; padding: 5px 12px; background: var(--fill2); cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.danger { color: var(--red); }
+.btn.danger.primary { background: var(--red); color: #fff; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.group { background: var(--card); border-radius: 10px; box-shadow: inset 0 0 0 .5px var(--sep); margin-bottom: 18px; }
+.group-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 4px 6px; }
+.group-foot { font-size: 12px; color: var(--muted); margin: -12px 4px 18px; }
+.line { display: flex; align-items: center; gap: 12px; padding: 9px 12px; min-height: 38px; }
+.line + .line { border-top: 1px solid var(--sep); }
+.line > .k { flex: 0 1 auto; min-width: 0; }
+.line > .v { margin-left: auto; text-align: right; color: var(--muted); overflow-wrap: anywhere; user-select: text; }
+.line input[type=text], .line input[type=time], .line select, .field {
+  font: inherit; color: inherit; background: var(--fill); border: 0; border-radius: 6px; padding: 5px 8px; min-width: 0;
+}
+.line input[type=text] { flex: 1; text-align: right; }
+.days { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.days button { border: 0; border-radius: 999px; padding: 4px 9px; background: var(--fill); cursor: pointer; font-size: 12px; }
+.days button.on { background: var(--accent); color: #fff; }
+.seg { display: inline-flex; background: var(--fill); border-radius: 8px; padding: 2px; margin-left: auto; }
+.seg button { border: 0; background: none; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+.seg button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 500; }
+.switch { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--fill2); position: relative; cursor: pointer; margin-left: auto; flex: none; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .2s; }
+.switch:checked { background: var(--green); }
+.switch:checked::after { left: 18px; }
+.check { margin-left: auto; width: 18px; height: 18px; accent-color: var(--accent); }
+.problem { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.problem.err { color: var(--red); }
+
+/* Schedules */
+.sched { display: flex; gap: 14px; align-items: flex-start; padding: 10px 12px; cursor: default; }
+.sched + .sched { border-top: 1px solid var(--sep); }
+.sched.disabled { opacity: .6; }
+.sched .time { font: 600 22px var(--round); min-width: 70px; font-variant-numeric: tabular-nums; }
+.sched .info { flex: 1; min-width: 0; }
+.sched .info div { color: var(--muted); }
+.sched .info .title { color: var(--text); font-weight: 600; font-size: 15px; display: flex; gap: 6px; align-items: center; }
+.sched .info .act { color: var(--text); }
+.badge { font: 11px var(--mono); padding: 1px 5px; background: var(--fill); border-radius: 999px; }
+.sched .state { font-size: 12px; font-weight: 500; color: var(--muted); }
+.sched .state.on { color: var(--green); }
+.sched .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* --- Expert Mode ---------------------------------------------------------------------------- */
+.expert { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; }
+.side { width: 230px; flex: none; border-right: 1px solid var(--sep); overflow: auto; padding: max(12px, env(safe-area-inset-top)) 10px 12px; background: var(--fill); }
+.side h4 { font-size: 11px; color: var(--muted); margin: 14px 8px 4px; font-weight: 600; }
+.side button { display: flex; width: 100%; gap: 8px; align-items: center; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+.side button.on { background: var(--accent); color: #fff; }
+.side button:hover:not(.on) { background: var(--fill); }
+.side .sub { font-size: 11px; opacity: .7; margin-left: auto; font-family: var(--mono); }
+.conn { background: var(--card); border-radius: 10px; padding: 10px; box-shadow: inset 0 0 0 .5px var(--sep); display: flex; gap: 10px; align-items: center; }
+.conn b { display: block; font-size: 13px; }
+.conn span { font-size: 11px; color: var(--muted); }
+.pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pane-body { flex: 1; overflow: auto; padding: 18px; }
+.pane-body.flush { padding: 0; }
+.form { max-width: 720px; margin: 0 auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 12px; border-bottom: 1px solid var(--sep); position: sticky; top: 0; background: var(--bg); }
+td { padding: 5px 12px; border-bottom: 1px solid var(--sep); vertical-align: top; overflow-wrap: anywhere; }
+td.mono { font-size: 12px; user-select: text; }
+.bar { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--sep); }
+.bar .field { flex: 1; font-family: var(--mono); }
+.dev-head { display: flex; gap: 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--sep); flex-wrap: wrap; }
+.dev-icon { width: 40px; height: 40px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); display: grid; place-items: center; font-size: 20px; }
+.empty { text-align: center; color: var(--muted); padding: 60px 20px; }
+.empty b { display: block; color: var(--text); font-size: 17px; margin-bottom: 6px; }
+pre.json { margin: 0; padding: 14px 16px; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.resp { display: flex; flex: 1; min-height: 0; }
+.resp .list { width: 280px; border-right: 1px solid var(--sep); overflow: auto; flex: none; }
+.resp .list button { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--sep); cursor: pointer; }
+.resp .list button.on { background: var(--accent); color: #fff; }
+.resp .list button.on .muted { color: rgba(255,255,255,.8); }
+.resp .detail { flex: 1; overflow: auto; }
+.log { font: 12px/1.5 var(--mono); }
+.log div { display: flex; gap: 10px; padding: 2px 16px; border-bottom: 1px solid color-mix(in srgb, var(--sep) 50%, transparent); }
+.log .t { color: var(--faint); flex: none; }
+.log .k { flex: none; width: 14px; text-align: center; }
+.log .x { overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; }
+.log .tx .k { color: var(--blue); } .log .rx .k { color: var(--green); } .log .error .k, .log .error .x { color: var(--orange); }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; vertical-align: middle; }
+.bars i { width: 3px; background: var(--fill2); border-radius: 1px; }
+.bars i.on { background: currentColor; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--card); padding: 10px 16px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25), inset 0 0 0 .5px var(--sep); z-index: 50; max-width: 90vw; }
+.toast.err { color: var(--red); }
+
+@media (max-width: 720px) {
+  .top { padding-left: 14px; padding-right: 14px; flex-wrap: wrap; }
+  .top .brand { display: none; }
+  .top .modes { order: 10; width: 100%; display: flex; }
+  .top .modes button { flex: 1; justify-content: center; padding: 9px 4px; }
+  main { padding: 4px 14px 20px; }
+  .grid { grid-template-columns: 1fr; }
+  .expert { flex-direction: column; }
+  .side { width: auto; border-right: 0; border-bottom: 1px solid var(--sep); display: flex; gap: 4px; overflow-x: auto; padding: max(8px, env(safe-area-inset-top)) 8px 8px; align-items: center; }
+  .side h4, .side .conn, .side .sub { display: none; }
+  .side button { width: auto; white-space: nowrap; flex: none; }
+  .resp { flex-direction: column; }
+  .resp .list { width: auto; max-height: 35vh; border-right: 0; border-bottom: 1px solid var(--sep); }
+  .sheet-bg { padding: 0; align-items: end; }
+  .sheet { border-radius: 16px 16px 0 0; max-height: 92vh; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+// ============================================================================================
+// Data and calls to the stick
+// ============================================================================================
+const MODES = { 3: ["Fan", "fan", "fan"], 5: ["Heat", "heat", "flame"], 6: ["Dry", "dry", "drop"], 9: ["Cool", "cool", "snow"], 0: ["Stop", "", "stop"], 7: ["Emergency heat", "heat", "flame"] };
+const SELECTABLE = [5, 9, 6, 3];
+const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const READS = ["info", "get_extrainfo", "get_topology_info", "getservices", "info_ws_sched"];
+const ZONE_STATE_PARAMS = ["zona_modooper_on", "zona_modooper_modo", "zona_tempconsigna_tempconsigna", "zona_templocal_templocal",
+  "zona_real_setpoint", "zona_real_heatsetpoint", "zona_real_coolsetpoint", "zona_consignacalorconfort_consigna",
+  "zona_consignafrioconfort_consigna", "zona_modos"];
+const SYSTEM_STATE_PARAMS = ["sys_modooper_modo", "sys_modos", "sys_modo_basico_modo", "sys_consigna_maq", "sys_workingtemp",
+  "sys_range_sp_cool", "sys_range_sp_hot", "sys_modooper_modoauto"];
+
+const S = {
+  state: null, offset: 0,            // offset: Date.now() - the stick's millis()
+  pending: {},                        // setpoints being edited, by zone
+  log: [], logSeq: 0, logFilter: "all",
+  results: {},                        // last response by label: {id, at, text, json, bytes}
+  responses: [], responseSel: null, responseText: "",
+  topology: [], deviceParams: {}, deviceProgress: {}, deviceFilter: "", devNames: "",
+  schedules: null, schedulesAt: null, scheduleError: null,
+  view: "home", expertPane: "overview", menu: false, sheet: null, busyJob: null,
+  names: JSON.parse(localStorage.getItem("cleem.names") || "{}"),
+  error: null,
+};
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt1 = v => (Math.round(v * 10) / 10).toFixed(1);
+const fmtSP = v => Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10);
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const atDevice = millis => S.offset + millis;   // stick's millis() → local time
+/** Like AirzoneProtocol.parse: strips control characters before parsing. */
+const parseJSON = text => { try { return JSON.parse(String(text).replace(/[\u0000-\u001f]/g, "")); } catch { return null; } };
+const describe = v => typeof v === "string" ? v : typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(path, params) {
+  const opts = params ? { method: "POST", headers: { "X-Cleem": "1", "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params) } : {};
+  const r = await fetch(path, opts);
+  const type = r.headers.get("Content-Type") || "";
+  const body = type.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body && body.error ? body.error : `HTTP ${r.status}`);
+  return body;
+}
+
+/** Request run by the stick (expert read, schedule, time): waits for completion, returns the received text. */
+async function job(path, params, label) {
+  S.busyJob = label || path; render();
+  try {
+    const { job: id } = await api(path, params);
+    const start = Date.now();
+    for (;;) {
+      await sleep(350);
+      const j = await api(`/api/job?id=${id}`);
+      if (j.state === "done" || j.state === "failed") {
+        const text = await api(`/api/response?id=${id}`).catch(() => "");
+        if (j.state === "failed") throw new Error(`${j.label}: ${j.error || "failed"}`);
+        const result = { id, label: j.label, at: Date.now(), text, json: parseJSON(text), bytes: j.bytes };
+        S.results[j.label] = result;
+        absorb(result);
+        return result;
+      }
+      if (Date.now() - start > 130000) throw new Error("no answer from the bridge");
+    }
+  } finally {
+    S.busyJob = null; render();
+  }
+}
+
+/** Extracts from each response what the other screens display. */
+function absorb(r) {
+  if (!r.json) return;
+  if (r.label === "get_topology_info") S.topology = (r.json.devices || []).map(topologyDevice);
+  if (r.label === "info_ws_sched") {
+    S.schedules = parseSchedules(r.json); S.schedulesAt = r.at;
+    S.scheduleError = S.schedules ? null : "Unexpected response";
+  }
+}
+
+function topologyDevice(d) {
+  const int = k => d[k] === undefined ? undefined : parseInt(d[k], 10);
+  const raw = {};
+  for (const k in d) raw[k] = describe(d[k]);
+  const type = d.device_type || "?", sys = int("systemid") ?? 1, zone = int("zoneid") ?? int("zone_number") ?? 0;
+  return { id: `${type}-${sys}-${zone}`, type, sys, zone, raw };
+}
+
+function toast(message, err = true) {
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.textContent = message;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+const attempt = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+
+// ============================================================================================
+// QR code (byte mode, error correction M, versions 1 to 6), for the Apple Home code in notifications.
+const QR = (() => {
+  const DATA = [0, 16, 28, 44, 64, 86, 108], EC = [0, 10, 16, 26, 18, 24, 16], BLOCKS = [0, 1, 1, 1, 2, 2, 4];
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11d); z ^= ((y >>> i) & 1) * x; } return z; };
+  function divisor(deg) {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) {
+      for (let j = 0; j < deg; j++) { r[j] = mul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; }
+      root = mul(root, 2);
+    }
+    return r;
+  }
+  function remainder(data, div) {
+    const r = div.map(() => 0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); }
+    return r;
+  }
+  return function encode(text) {
+    const bytes = [...new TextEncoder().encode(text)];
+    let ver = 1;
+    while (ver <= 6 && 4 + 8 + bytes.length * 8 > DATA[ver] * 8) ver++;
+    if (ver > 6) return null;
+    const cap = DATA[ver] * 8, bits = [];
+    const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+    put(4, 4); put(bytes.length, 8); bytes.forEach(b => put(b, 8));
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xec; bits.length < cap; pad ^= 0xec ^ 0x11) put(pad, 8);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+    // Blocks (all the same length up to version 6 at M), then interleaving.
+    const n = BLOCKS[ver], len = DATA[ver] / n, div = divisor(EC[ver]), blocks = [], ecs = [];
+    for (let b = 0; b < n; b++) { const d = data.slice(b * len, (b + 1) * len); blocks.push(d); ecs.push(remainder(d, div)); }
+    const words = [];
+    for (let i = 0; i < len; i++) blocks.forEach(d => words.push(d[i]));
+    for (let i = 0; i < EC[ver]; i++) ecs.forEach(e => words.push(e[i]));
+
+    const size = ver * 4 + 17;
+    const m = [...Array(size)].map(() => new Array(size).fill(false));
+    const fn = [...Array(size)].map(() => new Array(size).fill(false));
+    const set = (x, y, dark) => { m[y][x] = dark; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]])
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    if (ver >= 2) {
+      const a = size - 7;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(a + dx, a + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }
+    const format = mask => {
+      let rem = mask;   // error correction M: bits 00
+      for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+      const f = ((mask << 10) | rem) ^ 0x5412, bit = i => ((f >>> i) & 1) === 1;
+      for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+      set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+      set(8, size - 8, true);
+    };
+    format(0);
+    let k = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+        const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
+        if (!fn[y][x] && k < words.length * 8) { m[y][x] = ((words[k >>> 3] >>> (7 - (k & 7))) & 1) === 1; k++; }
+      }
+    }
+    const masks = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
+      (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0, (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0];
+    const apply = i => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && masks[i](x, y)) m[y][x] = !m[y][x]; };
+    const penalty = () => {   // rules 1, 2 and 4 of the standard, enough to pick a mask
+      let p = 0, dark = 0;
+      for (let a = 0; a < size; a++) {
+        let rowRun = 1, colRun = 1;
+        for (let b = 1; b < size; b++) {
+          if (m[a][b] === m[a][b - 1]) { if (++rowRun === 5) p += 3; else if (rowRun > 5) p++; } else rowRun = 1;
+          if (m[b][a] === m[b - 1][a]) { if (++colRun === 5) p += 3; else if (colRun > 5) p++; } else colRun = 1;
+        }
+      }
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        if (m[y][x]) dark++;
+        if (x && y && m[y][x] === m[y - 1][x] && m[y][x] === m[y][x - 1] && m[y][x] === m[y - 1][x - 1]) p += 3;
+      }
+      return p + Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+    };
+    let best = 0, bestScore = Infinity;
+    for (let i = 0; i < 8; i++) { apply(i); format(i); const sc = penalty(); if (sc < bestScore) { best = i; bestScore = sc; } apply(i); }
+    apply(best); format(best);
+    return m;
+  };
+})();
+
+/** QR code as SVG, 4-module quiet zone, black modules on white. */
+function qrSVG(text, px) {
+  const m = QR(text);
+  if (!m) return "";
+  const n = m.length + 8;
+  let d = "";
+  m.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x + 4} ${y + 4}h1v1h-1z`; }));
+  return `<svg class="qr" width="${px}" height="${px}" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
+// ============================================================================================
+// Schedules (Schedules.swift)
+// ============================================================================================
+function parseSchedules(root) {
+  const container = root.sched ? root : Object.values(root).find(v => v && typeof v === "object" && v.sched);
+  if (!container || !Array.isArray(container.sched)) return null;
+  const toInt = v => v === undefined || v === null || v === "" ? undefined : (typeof v === "boolean" ? +v : parseInt(v, 10));
+  const toBool = v => v === undefined ? undefined : (typeof v === "string" ? ["1", "true"].includes(v.toLowerCase()) : !!v);
+  const list = container.sched.filter(s => s && toInt(s.schedule_number) !== undefined).map(s => {
+    const conf = s.conf || {}, exec = {};
+    for (const k in conf.exec || {}) exec[k] = describe(conf.exec[k]);
+    return {
+      number: toInt(s.schedule_number), name: s.name || null, type: s.type || "?", enabled: toBool(s.prog_enabled),
+      zones: (s.zones || []).flatMap(z => (z.zone_numbers || []).map(n => ({ sys: toInt(z.systemid) ?? 0, zone: toInt(n) }))),
+      days: (conf.days || []).map(toInt).filter(d => d !== undefined), hour: toInt(conf.hour), minutes: toInt(conf.minutes),
+      startMonth: toInt(conf.start_month), startDay: toInt(conf.start_day), endMonth: toInt(conf.end_month), endDay: toInt(conf.end_day),
+      exec,
+      power: exec.zona_modooper_on !== undefined ? parseInt(exec.zona_modooper_on, 10) === 1 : undefined,
+      setpoint: exec.zona_tempconsigna_tempconsigna !== undefined ? parseFloat(exec.zona_tempconsigna_tempconsigna) : undefined,
+      mode: exec.zona_modooper_modo !== undefined ? parseInt(exec.zona_modooper_modo, 10) : undefined,
+    };
+  }).sort((a, b) => a.number - b.number);
+  return { list, max: toInt(container.max_sched_num) };
+}
+const EDITABLE_EXEC = ["zona_modooper_on", "zona_tempconsigna_tempconsigna", "zona_modooper_modo"];
+const isEditable = s => s.type === "week" && s.hour !== undefined && s.zones.length && s.days.length && s.power !== undefined &&
+  Object.keys(s.exec).every(k => EDITABLE_EXEC.includes(k));
+function daysLabel(days) {
+  const d = [...new Set(days)].sort((a, b) => a - b).join();
+  if (d === "0,1,2,3,4,5,6") return "Every day";
+  if (d === "0,1,2,3,4") return "Weekdays";
+  if (d === "5,6") return "Weekend";
+  return [...new Set(days)].sort((a, b) => a - b).map(x => DAY[x] || "?" + x).join(" ");
+}
+const pad = n => String(n).padStart(2, "0");
+const schedName = s => s.name || `Schedule ${s.number + 1}`;
+const zoneLabel = z => {
+  const known = zones().find(x => x.system === z.sys && x.zone === z.zone);
+  return known ? nameOf(known) : `Zone ${z.zone}`;
+};
+function nextFree() {
+  const used = new Set((S.schedules?.list || []).map(s => s.number));
+  for (let i = 0; i < 24; i++) if (!used.has(i)) return i;
+  return null;
+}
+/** Fields sent to the stick, which validates them and builds mod_ws_sched (expert.cpp). */
+function schedParams(d) {
+  const p = {
+    number: d.number, name: d.name.trim(), enabled: d.enabled ? 1 : 0, zones: [...d.zones].join(","),
+    days: [...d.days].sort((a, b) => a - b).join(","), hour: d.hour, minutes: d.minutes, power: d.power ? 1 : 0,
+  };
+  if (d.power && d.useSetpoint) p.setpoint = d.setpoint;
+  if (d.power && d.mode !== null) p.mode = d.mode;
+  return p;
+}
+function draftFrom(s) {
+  return {
+    number: s.number, isNew: false, name: schedName(s), enabled: s.enabled ?? true, days: new Set(s.days), hour: s.hour ?? 7,
+    minutes: s.minutes ?? 0, zones: new Set(s.zones.map(z => z.sys * 100 + z.zone)), power: s.power ?? true,
+    mode: s.mode ?? null, useSetpoint: s.setpoint !== undefined, setpoint: s.setpoint ?? 21,
+  };
+}
+function newDraft(number) {
+  return {
+    number, isNew: true, name: `Schedule ${number + 1}`, enabled: true, days: new Set([0, 1, 2, 3, 4]), hour: 7, minutes: 0,
+    zones: new Set(zones().map(z => z.key)), power: true, mode: null, useSetpoint: false, setpoint: 21,
+  };
+}
+function draftProblem(d) {
+  const n = d.name.trim();
+  if (!n) return "Give the schedule a name.";
+  if (n.length > 24) return "Name: 24 characters at most.";
+  if (!/^[\x20-\x7e]*$/.test(n) || /["\\]/.test(n)) return "Name: plain letters and digits only (no accents or quotes).";
+  if (!d.days.size) return "Pick at least one day.";
+  if (!d.zones.size) return "Pick at least one zone.";
+  return null;
+}
+
+// ============================================================================================
+// Stick state
+// ============================================================================================
+const zones = () => S.state?.zones || [];
+const nameOf = z => S.names[z.key] || z.name;
+const ready = () => !!S.state && S.state.online && S.state.ready;
+const idle = () => ready() && !S.state.busy && !S.busyJob && !S.state.pending;
+const loaded = () => zones().length > 0 && zones().every(z => z.setpoint !== undefined) && !S.state?.released;
+const masterZone = () => zones().find(z => z.key === S.state?.master);
+
+function linkLabel(st) {
+  if (!st) return "Connecting to the bridge…";
+  if (st.released) return "Bluetooth released";
+  return { starting: "Starting…", searching: "Searching for controller…", notFound: "Controller not found",
+    connecting: "Connecting to controller…", connected: "Connected", released: "Bluetooth released" }[st.link] || st.link;
+}
+
+let pollTimer = null, stateFails = 0;
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    const st = await api("/api/state");
+    S.offset = Date.now() - st.now;
+    stateFails = 0;
+    const first = !S.state || (!S.state.ready && st.ready);
+    S.state = st;
+    if (first && st.ready) await loadDocuments();
+  } catch (e) {
+    if (++stateFails > 2) S.state = null;
+  }
+  render();
+  pollTimer = setTimeout(poll, S.state && (S.state.busy || Object.keys(S.pending).length) ? 1000 : 2500);
+}
+
+/** info and topology read by the stick on connection. */
+async function loadDocuments() {
+  for (const label of ["info", "get_topology_info"]) {
+    const text = await api(`/api/doc?name=${label}`).catch(() => "");
+    const json = parseJSON(text);
+    if (!json || S.results[label]) continue;
+    const r = { id: null, label, at: S.offset + (S.state?.connectedAt || 0), text, json, bytes: text.length };
+    S.results[label] = r;
+    absorb(r);
+  }
+}
+
+// Live log: the stick keeps nothing, it sends each line while Expert Mode is open.
+// The history only exists in this page.
+let logSource = null, logRender = null;
+function pollLog() {
+  if (S.view !== "expert" || logSource) return;
+  logSource = new EventSource("/api/log/stream");
+  logSource.onmessage = ev => {
+    let e;
+    try { e = JSON.parse(ev.data); } catch { return; }
+    S.log.push(e); S.logSeq = e.seq;
+    if (S.log.length > 600) S.log.splice(0, S.log.length - 600);
+    if (!logRender) logRender = setTimeout(() => {
+      logRender = null;
+      if (S.view === "expert" && S.expertPane === "log") renderPane();
+    }, 250);
+  };
+}
+function closeLog() {
+  if (logSource) { logSource.close(); logSource = null; }
+}
+
+// ============================================================================================
+// Actions
+// ============================================================================================
+const setPower = attempt(async (z, on) => { await api("/api/zone", { key: z.key, power: on ? 1 : 0 }); poll(); });
+const setMode = attempt(async mode => { await api("/api/mode", { mode }); poll(); });
+const refresh = attempt(async () => { await api("/api/refresh", {}); poll(); });
+const search = attempt(async () => { await api("/api/search", {}); S.state = { ...S.state, link: "searching" }; render(); poll(); });
+const release = attempt(async () => {
+  if (!confirm("Release Bluetooth for 5 minutes?\n\nThe Cleem app can then connect to the controller. Apple Home and this page pause meanwhile.")) return;
+  await api("/api/release", {}); poll();
+});
+
+const sendTimers = {};
+/** Sends 1.2 s after the last tap, like ZoneTile.change. */
+function changeSetpoint(z, step) {
+  const shown = S.pending[z.key]?.value ?? z.setpoint;
+  const next = Math.min(Math.max(shown + step, z.min), z.max);
+  S.pending[z.key] = { value: next };
+  render();
+  clearTimeout(sendTimers[z.key]);
+  sendTimers[z.key] = setTimeout(attempt(async () => {
+    try { await api("/api/zone", { key: z.key, setpoint: next }); poll(); }
+    finally { setTimeout(() => { if (S.pending[z.key]?.value === next) { delete S.pending[z.key]; render(); } }, 4000); }
+  }), 1200);
+}
+
+function rename(z) {
+  const name = prompt(`Rename zone\n\nSaved in this browser only. The controller keeps its own name (“${z.name}”). Leave empty to use it.`, nameOf(z));
+  if (name === null) return;
+  if (name.trim()) S.names[z.key] = name.trim(); else delete S.names[z.key];
+  localStorage.setItem("cleem.names", JSON.stringify(S.names));
+  render();
+}
+
+const readRequest = attempt(async req => { await job("/api/read", { req }, req); });
+const readSchedules = attempt(async () => { await job("/api/read", { req: "info_ws_sched" }, "info_ws_sched"); });
+
+const setTime = attempt(async () => {
+  const now = new Date();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!confirm(`Set the controller's clock?\n\nSends set_local_time with ${now.toLocaleString()} (${tz}) from this device.`)) return;
+  const d = new Date();
+  await job("/api/time", { epoch: d.getTime(), offset: -d.getTimezoneOffset() }, "set_local_time");
+  toast("Controller clock set", false);
+  poll();
+});
+
+async function commitSchedule(params, label) {
+  await job("/api/schedule", params, label);
+  await job("/api/read", { req: "info_ws_sched" }, "info_ws_sched");
+}
+const toggleSchedule = attempt(async s => {
+  const enable = s.enabled === false;
+  if (!confirm(`${enable ? "Enable" : "Disable"} this schedule?\n\n${schedName(s)}: applied to the air conditioning now.`)) return;
+  const d = draftFrom(s); d.enabled = enable;
+  await commitSchedule(schedParams(d), `mod_ws_sched #${s.number}`);
+});
+const deleteSchedule = attempt(async s => {
+  if (!confirm(`Delete this schedule?\n\n${schedName(s)}: applied to the air conditioning now.`)) return;
+  await job("/api/schedule/delete", { number: s.number }, `del_ws_sched #${s.number}`);
+  await job("/api/read", { req: "info_ws_sched" }, "info_ws_sched");
+});
+
+async function readParamsOf(dev, names) {
+  const values = S.deviceParams[dev.id] || {};
+  for (let i = 0; i < names.length; i += 10) {
+    const batch = names.slice(i, i + 10);
+    S.deviceProgress[dev.id] = names.length > 10 ? `values ${i / 10 + 1}/${Math.ceil(names.length / 10)}…` : "reading…";
+    renderPane();
+    const r = await job("/api/get", { sys: dev.sys, zone: dev.zone, type: dev.type, names: batch.join(",") });
+    const params = r.json?.info?.params || {};
+    for (const k in params) values[k] = describe(params[k]);
+    const missing = batch.filter(n => !(n in params));
+    if (missing.length) toast(`Not returned: ${missing.join(", ")}`, false);
+    S.deviceParams[dev.id] = values;
+  }
+}
+const readAll = dev => attempt(async () => {
+  try {
+    S.deviceProgress[dev.id] = "listing…"; renderPane();
+    const r = await job("/api/params", { sys: dev.sys, zone: dev.zone, type: dev.type, list: "advanced" });
+    await readParamsOf(dev, r.json?.infoparams?.params || []);
+  } finally { delete S.deviceProgress[dev.id]; renderPane(); }
+})();
+const readNamed = (dev, names) => attempt(async () => {
+  try { await readParamsOf(dev, names); } finally { delete S.deviceProgress[dev.id]; renderPane(); }
+})();
+
+// ============================================================================================
+// Icons (simple strokes)
+// ============================================================================================
+const ICON = {
+  power: '<path d="M12 3v8"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>',
+  more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M12 13v2.5l1.6 1"/>',
+  flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.6-5.6 4-8.3.3 2 1.3 3.2 2.6 3.9.4-2.5 1.4-4.6 3.2-6.4.2 3 3.2 5.5 3.2 10.4 0 3.7-2.6 6.6-6.5 6.6z"/>',
+  snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9.5 3.8 12 6l2.5-2.2M9.5 20.2 12 18l2.5 2.2"/>',
+  drop: '<path d="M12 3.5s6 6.6 6 10.9A6 6 0 0 1 6 14.4C6 10.1 12 3.5 12 3.5z"/>',
+  fan: '<circle cx="12" cy="12" r="1.8"/><path d="M12 10.2c-1-3.2-.4-6.7 2.3-6.7 2.4 0 2.6 3.5-2.3 6.7zM13.8 12c3.2-1 6.7-.4 6.7 2.3 0 2.4-3.5 2.6-6.7-2.3zM12 13.8c1 3.2.4 6.7-2.3 6.7-2.4 0-2.6-3.5 2.3-6.7zM10.2 12c-3.2 1-6.7.4-6.7-2.3 0-2.4 3.5-2.6 6.7 2.3z"/>',
+  stop: '<circle cx="12" cy="12" r="8.5"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+  battery: '<rect x="2.5" y="7.5" width="17" height="9" rx="2.5"/><path d="M22 10.5v3"/>',
+  wave: '<path d="M8.5 8.5a5 5 0 0 0 0 7M5.6 5.6a9 9 0 0 0 0 12.8M15.5 8.5a5 5 0 0 1 0 7M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.2"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  thermo: '<path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/>', cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+  out: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 11l7.4-4M8.3 13l7.4 4"/>',
+  box: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+  bell: '<path d="M4.5 17.5 6 15.5V10a6 6 0 0 1 12 0v5.5l1.5 2z"/><path d="M12 2.5V4"/><path d="M9.5 20a2.5 2.5 0 0 0 5 0"/>',
+  home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/>',
+};
+const icon = name => `<svg class="i" viewBox="0 0 24 24">${ICON[name] || ""}</svg>`;
+const devIcon = t => icon({ az_zone: "thermo", az_system: "cpu", az_outputs: "out" }[t] || "box");
+function bars(rssi) {
+  const n = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1;
+  return `<span class="bars">${[4, 6, 8, 11].map((h, i) => `<i style="height:${h}px" class="${i < n ? "on" : ""}"></i>`).join("")}</span>`;
+}
+
+// ============================================================================================
+// Rendering
+// ============================================================================================
+const app = $("#app");
+let lastHome = "";
+
+function render() {
+  if (S.view === "expert") { renderExpert(); renderSheet(); return; }
+  const html = homeHTML();
+  if (html !== lastHome) { app.innerHTML = html; lastHome = html; }
+  renderSheet();
+}
+
+function topBar() {
+  const st = S.state;
+  const syncing = ready() && (st.busy || S.busyJob);
+  const dotClass = ready() ? "ok" + (syncing ? " sync" : "") : st && ["connecting", "searching"].includes(st.link) ? "busy" : "";
+  const title = ready() ? `Connected to ${st.controller}` : linkLabel(st);
+  const master = masterZone();
+  let modes = "";
+  if (loaded() && master && st.modes.length) {
+    const writing = master.progress;
+    modes = `<div class="modes">${SELECTABLE.filter(m => st.modes.includes(m)).map(m => {
+      const [label, cls, ic] = MODES[m];
+      const on = m === st.mode;
+      return `<button data-mode="${m}" class="${on ? "on mode-" + cls : ""}" ${!idle() || on ? "disabled" : ""} title="${on ? "Current mode" : "Switch the system to " + label}">${icon(ic)} ${label}</button>`;
+    }).join("")}${writing ? '<span class="spinner small spin"></span>' : ""}</div>`;
+  }
+  return `<div class="top">
+    <div class="brand">Cleem</div>
+    ${modes}
+    <div class="spacer"></div>
+    ${loaded() ? `<button class="iconbtn" data-act="schedules" title="Schedules">${icon("cal")}</button>` : ""}
+    ${notes().length ? `<div class="menu">
+      <button class="iconbtn alert" data-act="notes" title="Notifications">${icon("bell")}</button>
+      ${S.notes ? `<div class="pop notes">${notes().join("")}</div>` : ""}
+    </div>` : ""}
+    <div class="menu">
+      <button class="iconbtn" data-act="menu" title="More">${icon("more")}</button>
+      ${S.menu ? `<div class="pop">
+        <button data-act="expert">Expert Mode…</button>
+        ${S.state && !S.state.ready && !S.state.released
+          ? `<button data-act="search" ${S.state.link !== "notFound" ? "disabled" : ""}>${S.state.link === "notFound" ? "Search Again" : "Searching…"}</button>`
+          : `<button data-act="refresh" ${!idle() || !zones().length ? "disabled" : ""}>Refresh</button>`}
+        <hr>
+        <button data-act="release" ${!ready() ? "disabled" : ""}>Release Bluetooth for 5 min…</button>
+      </div>` : ""}
+    </div>
+    <span class="dot ${dotClass}" title="${esc(title)}"></span>
+  </div>`;
+}
+
+/** Notifications: for now, Apple Home pairing until it is done. */
+function notes() {
+  const st = S.state, out = [];
+  if (st && !st.homekit.paired && st.homekit.code)
+    out.push(`<div class="note pair">${icon("home")}<div>Add to Apple Home: in the Home app, tap + then Add Accessory, and scan this code or type it in.
+      ${st.homekit.payload ? `<div class="qrbox">${qrSVG(st.homekit.payload, 132)}<b>${esc(st.homekit.code)}</b></div>` : ""}</div></div>`);
+  return out;
+}
+
+function homeHTML() {
+  const st = S.state;
+  let body;
+  if (!loaded() || (st && st.released)) {
+    let inner;
+    if (!st) inner = `<div class="spinner"></div><h2>Connecting to the bridge…</h2>`;
+    else if (st.released) inner = `<h2>Bluetooth released</h2><div class="muted">The Cleem app can connect to the controller.<br>The bridge takes over again in ${Math.ceil((st.releaseLeft || 0) / 60)} min.</div>`;
+    else if (st.link === "notFound") inner = `<h2>Controller not found</h2><div class="muted">Move the bridge closer to the air conditioning unit,<br>then choose Search Again in the ⋯ menu.</div>`;
+    else inner = `<div class="spinner"></div><h2>${st.ready ? "Reading zones…" : esc(linkLabel(st))}</h2>`;
+    body = `<div class="placeholder"><div>${inner}</div></div>`;
+  } else {
+    body = `<div class="grid">${zones().map(tileHTML).join("")}</div>`;
+  }
+  return topBar() + `<main>${body}</main>`;
+}
+
+function statusText(z) {
+  if (z.setpoint === undefined) return "Reading…";
+  if (!z.on) return "Off";
+  if (z.ambient === undefined) return "On";
+  if (Math.abs(z.ambient - z.setpoint) < 0.3) return "At target";
+  return z.ambient < z.setpoint ? "Below target" : "Above target";
+}
+function tint(z) {
+  if (!z.on || z.ambient === undefined) return "transparent";
+  if (z.ambient < z.setpoint - 0.3) return "var(--orange)";
+  if (z.ambient > z.setpoint + 0.3) return "var(--blue)";
+  return "var(--green)";
+}
+
+function tileHTML(z) {
+  const busy = !ready() || !!z.progress;
+  const pend = S.pending[z.key];
+  const shown = pend?.value ?? z.setpoint;
+  const hasRange = z.min !== undefined;
+  const target = hasRange ? `<div class="target ${z.on ? "" : "dim"}">
+      <div class="lbl">Target</div>
+      <button class="round" data-sp="-0.5" data-key="${z.key}" ${busy || !z.on || shown - 0.5 < z.min ? "disabled" : ""}>${icon("minus")}</button>
+      <span class="val ${pend ? "pending" : ""}">${fmt1(shown)}°</span>
+      <button class="round" data-sp="0.5" data-key="${z.key}" ${busy || !z.on || shown + 0.5 > z.max ? "disabled" : ""}>${icon("plus")}</button>
+    </div>` : "";
+  const meta = [];
+  if (z.battery !== undefined) meta.push(`<span>${icon("battery")} ${z.battery} %</span>`);
+  if (z.coverage !== undefined) meta.push(`<span>${icon("wave")} ${z.coverage} %</span>`);
+  if (z.progress) meta.push(`<span class="progress">${esc(z.progress)}</span>`);
+  return `<div class="tile ${z.on ? "" : "off"}" style="--tint:${tint(z)}">
+    <div class="row">
+      <div style="min-width:0;flex:1">
+        <button class="name" data-rename="${z.key}" title="Rename">${esc(nameOf(z))}</button>
+        <div class="status">${statusText(z)}</div>
+      </div>
+      <button class="power ${z.on ? "on" : ""}" data-power="${z.key}" ${busy ? "disabled" : ""} title="${z.on ? "Turn zone off" : "Turn zone on"}">${icon("power")}</button>
+    </div>
+    <div class="row">
+      <div class="temp">${z.ambient !== undefined ? fmt1(z.ambient) : "—"}<small>°C</small></div>
+      ${target}
+    </div>
+    <div class="meta">${meta.join("")}</div>
+  </div>`;
+}
+
+// --- Sheets: schedules and editor ---------------------------------------------------------------
+function renderSheet() {
+  let host = $("#sheet");
+  if (!S.sheet) { if (host) host.remove(); return; }
+  if (!host) { host = document.createElement("div"); host.id = "sheet"; document.body.appendChild(host); }
+  const html = S.sheet.kind === "editor" ? editorHTML(S.sheet.draft) : `<div class="sheet-bg" data-close><div class="sheet">${schedulesHeader(true)}<div class="body">${schedulesBody()}</div>${schedulesFooter()}</div></div>`;
+  if (host.dataset.html !== html) {
+    const scroll = $(".body", host)?.scrollTop || 0;
+    const focusId = document.activeElement?.id;
+    host.innerHTML = html; host.dataset.html = html;
+    const b = $(".body", host); if (b) b.scrollTop = scroll;
+    if (focusId) $("#" + focusId)?.focus();
+  }
+}
+
+function schedulesHeader(closable) {
+  return `<header><h3>Schedules</h3>
+    ${S.busyJob ? '<span class="spinner small"></span>' : ""}
+    <button class="btn small" data-act="sched-new" ${!canWriteSchedules() || nextFree() === null ? "disabled" : ""}>+ New</button>
+    <button class="btn small" data-act="sched-read" ${!idle() ? "disabled" : ""}>Re-read</button>
+    ${closable ? `<button class="btn small primary" data-act="close">Done</button>` : ""}</header>`;
+}
+const canWriteSchedules = () => idle() && !!S.schedules && zones().length > 0;
+
+function schedulesBody() {
+  if (!ready()) return `<div class="empty"><b>Not connected</b>Schedules appear once the bridge is connected to the air conditioning.</div>`;
+  if (!S.schedules && !S.scheduleError) return `<div class="empty"><b>Schedules</b>Read the controller's schedules with info_ws_sched.<br><br><button class="btn primary" data-act="sched-read" ${!idle() ? "disabled" : ""}>Read schedules</button></div>`;
+  if (S.scheduleError) return `<div class="empty"><b>Couldn't read the schedules</b>See Expert Mode › Responses › info_ws_sched.<br><br><button class="btn" data-act="sched-read">Try Again</button></div>`;
+  if (!S.schedules.list.length) return `<div class="empty"><b>No schedules</b>Program the air conditioning to turn on or off at set times.<br><br><button class="btn primary" data-act="sched-new" ${!canWriteSchedules() ? "disabled" : ""}>New Schedule</button></div>`;
+  return `<div class="group">${S.schedules.list.map(s => {
+    const when = [s.days.length ? daysLabel(s.days) : "No day"];
+    if (s.startMonth !== undefined && s.startDay !== undefined) when.push(`from ${s.startDay}/${s.startMonth}` + (s.endMonth !== undefined ? ` to ${s.endDay}/${s.endMonth}` : ""));
+    const act = [];
+    if (s.power !== undefined) act.push(s.power ? "Turn on" : "Turn off");
+    if (s.mode !== undefined && MODES[s.mode]) act.push(MODES[s.mode][0]);
+    if (s.setpoint !== undefined) act.push(fmtSP(s.setpoint) + "°");
+    const other = Object.keys(s.exec).filter(k => !EDITABLE_EXEC.includes(k)).sort();
+    const editable = isEditable(s) && canWriteSchedules();
+    return `<div class="sched ${s.enabled === false ? "disabled" : ""}" data-edit="${s.number}">
+      <div class="time">${s.hour !== undefined ? pad(s.hour) + ":" + pad(s.minutes ?? 0) : "—"}</div>
+      <div class="info">
+        <div class="title">${esc(schedName(s))}${s.type !== "week" ? `<span class="badge">${esc(s.type)}</span>` : ""}</div>
+        <div>${esc(when.join(" · "))}</div>
+        <div>${s.zones.length ? esc(s.zones.map(zoneLabel).join(", ")) : "No zone"}</div>
+        ${act.length ? `<div class="act">${act.join(" · ")}</div>` : ""}
+        ${other.length ? `<div class="mono" style="font-size:11px">${esc(other.map(k => `${k}=${s.exec[k]}`).join(" · "))}</div>` : ""}
+      </div>
+      <div style="text-align:right">
+        ${s.enabled !== undefined ? `<div class="state ${s.enabled ? "on" : ""}">${s.enabled ? "Enabled" : "Disabled"}</div>` : ""}
+        <div class="acts" style="margin-top:8px">
+          <button class="btn small" data-sched-edit="${s.number}" ${!editable ? "disabled" : ""}>Edit</button>
+          <button class="btn small" data-sched-toggle="${s.number}" ${!editable ? "disabled" : ""}>${s.enabled === false ? "Enable" : "Disable"}</button>
+          <button class="btn small danger" data-sched-delete="${s.number}" ${!canWriteSchedules() ? "disabled" : ""}>Delete</button>
+        </div>
+      </div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function schedulesFooter() {
+  const r = S.results.info_ws_sched;
+  if (!r || !S.schedules) return "";
+  return `<footer>Read at ${clock(r.at)} · ${S.schedules.list.length} of ${S.schedules.max ?? 24}</footer>`;
+}
+
+function editorHTML(d) {
+  const st = S.state;
+  const problem = draftProblem(d);
+  const modes = SELECTABLE.filter(m => (st?.modes || []).includes(m));
+  const lo = 10, hi = 35;
+  return `<div class="sheet-bg"><div class="sheet">
+    <header><h3>${d.isNew ? "New Schedule" : "Edit Schedule"}</h3>
+      <button class="btn small" data-act="editor-cancel" ${S.busyJob ? "disabled" : ""}>Cancel</button>
+      <button class="btn small primary" data-act="editor-save" ${problem || !ready() || S.busyJob ? "disabled" : ""}>${S.busyJob ? "Saving…" : "Save"}</button></header>
+    <div class="body">
+      <div class="group">
+        <div class="line"><span class="k">Name</span><input type="text" id="ed-name" maxlength="24" value="${esc(d.name)}" autocomplete="off"></div>
+        <div class="line"><span class="k">Enabled</span><input type="checkbox" class="switch" id="ed-enabled" ${d.enabled ? "checked" : ""}></div>
+      </div>
+      <div class="group-title">When</div>
+      <div class="group">
+        <div class="line"><span class="k">Time</span><input type="time" id="ed-time" style="margin-left:auto" value="${pad(d.hour)}:${pad(d.minutes)}"></div>
+        <div class="line"><span class="k">Days</span><div class="days">${DAY.map((n, i) => `<button data-day="${i}" class="${d.days.has(i) ? "on" : ""}">${n}</button>`).join("")}</div></div>
+      </div>
+      <div class="group-title">Zones</div>
+      <div class="group">${zones().map(z => `<label class="line"><span class="k">${esc(nameOf(z))}</span><input type="checkbox" class="check" data-zone="${z.key}" ${d.zones.has(z.key) ? "checked" : ""}></label>`).join("")}</div>
+      <div class="group-title">Action</div>
+      <div class="group">
+        <div class="line"><span class="k">Action</span><div class="seg"><button data-power-opt="1" class="${d.power ? "on" : ""}">Turn on</button><button data-power-opt="0" class="${!d.power ? "on" : ""}">Turn off</button></div></div>
+        ${d.power ? `
+        <div class="line"><span class="k">Mode</span><select id="ed-mode" style="margin-left:auto"><option value="">Unchanged</option>${modes.map(m => `<option value="${m}" ${d.mode === m ? "selected" : ""}>${MODES[m][0]}</option>`).join("")}</select></div>
+        <div class="line"><span class="k">Set temperature</span><input type="checkbox" class="switch" id="ed-usesp" ${d.useSetpoint ? "checked" : ""}></div>
+        ${d.useSetpoint ? `<div class="line"><span class="k">Target</span><span style="margin-left:auto"><button class="round" data-ed-sp="-0.5" ${d.setpoint - 0.5 < lo ? "disabled" : ""}>${icon("minus")}</button>
+          <span class="val" style="font:600 17px var(--round);display:inline-block;min-width:60px;text-align:center">${fmt1(d.setpoint)}°</span>
+          <button class="round" data-ed-sp="0.5" ${d.setpoint + 0.5 > hi ? "disabled" : ""}>${icon("plus")}</button></span></div>` : ""}` : ""}
+      </div>
+      ${d.power && d.mode !== null ? `<div class="group-foot">The mode applies to the whole system, not only the selected zones.</div>` : ""}
+      ${problem || S.sheet.error ? `<div class="problem ${S.sheet.error ? "err" : ""}">${esc(S.sheet.error || problem)}</div>` : ""}
+    </div></div></div>`;
+}
+
+const saveDraft = attempt(async () => {
+  const d = S.sheet.draft;
+  if (draftProblem(d)) return;
+  if (!confirm(`Save this schedule?\n\n${d.name.trim()}: applied to the air conditioning now.`)) return;
+  try {
+    await commitSchedule(schedParams(d), `mod_ws_sched #${d.number}`);
+    S.sheet = { kind: "list" };
+  } catch (e) {
+    S.sheet.error = e.message;
+  }
+  render();
+});
+
+// ============================================================================================
+// Expert Mode (ContentView.swift)
+// ============================================================================================
+function renderExpert() {
+  lastHome = "";
+  removeSheetIfList();
+  let root = $(".expert");
+  if (!root) {
+    app.innerHTML = `<div class="expert"><nav class="side"></nav><section class="pane"></section></div>`;
+    root = $(".expert");
+  }
+  renderSide();
+  renderPane();
+}
+function removeSheetIfList() { if (S.sheet && S.sheet.kind === "list") { S.sheet = null; renderSheet(); } }
+
+function renderSide() {
+  const st = S.state;
+  const item = (id, label, sub = "") => `<button data-pane="${id}" class="${S.expertPane === id ? "on" : ""}">${label}${sub ? `<span class="sub">${sub}</span>` : ""}</button>`;
+  const devices = S.topology.map(d => item("dev:" + d.id, `${devIcon(d.type)} ${esc(d.type === "az_zone" ? deviceName(d) : d.type)}`, `s${d.sys} z${d.zone}`)).join("");
+  const html = `
+    <button data-act="home">${icon("back")} Cleem</button>
+    <div class="conn" style="margin-top:8px"><span class="dot ${ready() ? "ok" : st && ["connecting", "searching"].includes(st.link) ? "busy" : ""}"></span>
+      <div style="min-width:0"><b>${esc(st?.controller || "Controller")}</b><span>${esc(linkLabel(st))}</span></div></div>
+    <h4>Controller</h4>${item("overview", "Overview")}${item("bluetooth", "Bluetooth")}${item("schedules", "Schedules")}
+    <h4>Devices</h4>${devices || '<div class="faint" style="padding:4px 8px;font-size:12px">Read get_topology_info</div>'}
+    <h4>Tools</h4>${item("responses", "Responses")}${item("log", "Log")}`;
+  const side = $(".side");
+  if (side.dataset.html !== html) { side.innerHTML = html; side.dataset.html = html; }
+}
+function deviceName(d) {
+  const z = zones().find(x => x.system === d.sys && x.zone === d.zone);
+  return z ? nameOf(z) : d.raw.name || `Zone ${d.zone}`;
+}
+
+function renderPane() {
+  if (S.view !== "expert") return;
+  const pane = $(".pane");
+  if (!pane) return;
+  const p = S.expertPane;
+  let html;
+  if (p === "overview") html = overviewHTML();
+  else if (p === "bluetooth") html = bluetoothHTML();
+  else if (p === "schedules") html = schedulesHeader(false) + `<div class="pane-body">${schedulesBody()}</div>` + schedulesFooter();
+  else if (p === "responses") html = responsesHTML();
+  else if (p === "log") html = logHTML();
+  else if (p.startsWith("dev:")) html = deviceHTML(S.topology.find(d => "dev:" + d.id === p));
+  if (pane.dataset.html === html) return;
+  const body = $(".pane-body", pane) || $(".detail", pane);
+  const scroll = body ? body.scrollTop : 0;
+  const atBottom = body && body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+  const focus = document.activeElement?.id, caret = document.activeElement?.selectionStart;
+  pane.innerHTML = html; pane.dataset.html = html;
+  tickClock();
+  const nb = $(".pane-body", pane) || $(".detail", pane);
+  if (nb) nb.scrollTop = p === "log" && (atBottom || S.logJump) ? nb.scrollHeight : scroll;
+  S.logJump = false;
+  if (focus && $("#" + focus)) { const f = $("#" + focus); f.focus(); if (caret !== undefined && f.setSelectionRange) try { f.setSelectionRange(caret, caret); } catch {} }
+}
+
+const line = (k, v, mono = false) => `<div class="line"><span class="k">${esc(k)}</span><span class="v ${mono ? "mono" : ""}">${v}</span></div>`;
+
+function overviewHTML() {
+  const st = S.state || {};
+  const general = S.results.info?.json?.general;
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const lastSet = st.timeSetAgo !== undefined ? clock(Date.now() - st.timeSetAgo * 1000) : "Not since the bridge started";
+  return `<div class="pane-head"><h3>Overview</h3></div><div class="pane-body"><div class="form">
+    <div class="group-title">Connection</div>
+    <div class="group">
+      ${line("Controller", esc(st.controller || "—"))}
+      ${line("State", esc(linkLabel(S.state)))}
+      ${line("Signal", st.rssi ? `${st.rssi} dBm ${bars(st.rssi)}` : "—")}
+      ${line("Max write", st.mtu ? `${st.mtu - 3} bytes` : "—")}
+      ${line("Transport", st.bleVersion ? `ble_version ${st.bleVersion} · ${st.bleVersion >= 3 ? "multipart base64" : "raw"}` : "—")}
+      ${line("Connected since", st.connectedAt && ready() ? clock(atDevice(st.connectedAt)) : "—")}
+      ${line("Zones read", st.lastRead ? clock(atDevice(st.lastRead)) : "—")}
+    </div>
+    ${general && typeof general === "object" ? `<div class="group-title">Controller info</div><div class="group">${Object.keys(general).map(k => line(k, esc(describe(general[k])), true)).join("")}</div>` : ""}
+    <div class="group-title">Controller clock</div>
+    <div class="group">
+      ${line("This device", `<span class="mono" id="devclock"></span> · ${esc(tz)}`)}
+      ${line("Last set", esc(lastSet))}
+      <div class="line"><span class="v" style="margin-left:auto">${S.busyJob === "set_local_time" ? '<span class="spinner small"></span>' : `<button class="btn" data-act="settime" ${!idle() ? "disabled" : ""}>Set Controller Time…</button>`}</span></div>
+    </div>
+    <div class="group-foot">Schedules run on the controller's own clock, which can't be read back. This sends set_local_time with this device's date, time and UTC offset, as the Airzone app does on each connection.</div>
+    <div class="group-title">Read requests</div>
+    <div class="group">${READS.map(req => {
+      const r = S.results[req];
+      const running = S.busyJob === req;
+      return `<div class="line"><div><div class="mono">${req}</div><div class="muted" style="font-size:12px">${running ? "Running…" : r ? `Read at ${clock(r.at)} · ${r.bytes ?? r.text.length} bytes` : "Never read"}</div></div>
+        <span class="v">${running ? '<span class="spinner small"></span>' : `<button class="btn" data-read="${req}" ${!idle() ? "disabled" : ""}>${r ? "Re-read" : "Read"}</button>`}</span></div>`;
+    }).join("")}</div>
+    <div class="group-foot">info sets the transport format; get_topology_info fills the device list. Full responses in Tools › Responses.</div>
+    <div class="group-title">Bridge</div>
+    <div class="group">
+      ${line("Firmware", esc(st.version || "—"))}
+      ${line("Wi-Fi", st.wifi ? `${esc(st.wifi.ssid)} · ${st.wifi.rssi} dBm ${bars(st.wifi.rssi)}` : "—")}
+      ${line("Address", st.wifi ? `http://cleem.local · ${esc(st.wifi.ip)}` : "—", true)}
+      ${line("Apple Home", st.homekit ? (st.homekit.paired ? "Paired" : `Not paired · code ${esc(st.homekit.code)}`) : "—")}
+      ${line("Free memory", st.heap ? `${Math.round(st.heap / 1024)} KB (lowest ${Math.round((st.minHeap || st.heap) / 1024)} KB)` : "—")}
+      ${line("Running for", st.uptime !== undefined ? `${Math.floor(st.uptime / 3600)} h ${Math.floor(st.uptime / 60) % 60} min · started by ${esc(st.resetReason || "?")}` : "—")}
+    </div>
+  </div></div>`;
+}
+
+function bluetoothHTML() {
+  const st = S.state || {};
+  const left = st.released && st.releaseLeft ? `${Math.ceil(st.releaseLeft / 60)} min left` : "";
+  return `<div class="pane-head"><h3>Bluetooth</h3></div><div class="pane-body"><div class="form">
+    <div class="group-title">Controller</div>
+    <div class="group">
+      ${line("Name", esc(st.controller || "—"), true)}
+      ${line("Address", esc(st.address || "—"), true)}
+      ${line("State", esc(linkLabel(S.state)))}
+      ${line("Signal", st.rssi ? `${st.rssi} dBm ${bars(st.rssi)}` : "—")}
+      ${line("MTU", st.mtu ? `${st.mtu} (max write ${st.mtu - 3} bytes)` : "—")}
+      ${line("Service · characteristic", "AABB · C300", true)}
+    </div>
+    <div class="group-foot">Once found, the bridge only connects to this controller, never a neighbour's. Holding the button 10 s erases everything, including this choice.</div>
+    <div class="group-title">Sharing with the Cleem app</div>
+    <div class="group">
+      <div class="line"><span class="k">${st.released ? `Released · ${left}` : "The controller accepts one Bluetooth connection at a time."}</span>
+        <span class="v"><button class="btn" data-act="release" ${!ready() ? "disabled" : ""}>Release for 5 min…</button></span></div>
+    </div>
+    <div class="group-foot">Releasing lets the Cleem app on a Mac or iPhone connect. Same as holding the bridge's button 3 s.</div>
+  </div></div>`;
+}
+
+function deviceHTML(dev) {
+  if (!dev) return `<div class="empty"><b>Unknown device</b></div>`;
+  const params = S.deviceParams[dev.id] || {};
+  const f = S.deviceFilter.toLowerCase();
+  const rows = [...Object.entries(dev.raw).map(([k, v]) => ({ k, v, src: "topology" })), ...Object.entries(params).map(([k, v]) => ({ k, v, src: "read" }))]
+    .filter(r => !f || r.k.toLowerCase().includes(f) || r.v.toLowerCase().includes(f))
+    .sort((a, b) => a.src !== b.src ? (a.src > b.src ? -1 : 1) : a.k.localeCompare(b.k));
+  const progress = S.deviceProgress[dev.id];
+  const can = idle() && !progress;
+  const stateParams = dev.type === "az_zone" ? ZONE_STATE_PARAMS : dev.type === "az_system" ? SYSTEM_STATE_PARAMS : [];
+  const count = Object.keys(params).length;
+  return `<div class="dev-head">
+      <div class="dev-icon">${devIcon(dev.type)}</div>
+      <div style="flex:1;min-width:160px"><div style="font-size:17px;font-weight:600">${esc(dev.type === "az_zone" ? deviceName(dev) : dev.type)}</div>
+        <div class="mono muted">${esc(dev.type)} · system ${dev.sys} · zone ${dev.zone}</div></div>
+      ${progress ? `<span style="color:var(--orange)"><span class="spinner small"></span> ${esc(progress)}</span>` : `<span class="muted">${count} parameter${count === 1 ? "" : "s"} read</span>`}
+      <input class="field" id="devfilter" placeholder="Filter" value="${esc(S.deviceFilter)}" style="width:140px">
+      <button class="btn" data-dev-all="${dev.id}" ${!can ? "disabled" : ""} title="List parameters (getparams advanced), then read their values">Read all</button>
+      ${stateParams.length ? `<button class="btn" data-dev-state="${dev.id}" ${!can ? "disabled" : ""} title="Re-read the state parameters used by the UI">Read state</button>` : ""}
+      <button class="btn" data-dev-copy="${dev.id}" ${!rows.length ? "disabled" : ""}>Copy</button>
+    </div>
+    <div class="pane-body flush">${rows.length ? `<table><thead><tr><th>Parameter</th><th>Value</th><th style="width:80px">Source</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td class="mono">${esc(r.k)}</td><td class="mono">${esc(r.v)}</td><td class="muted">${r.src}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty"><b>${f ? "No results" : "No parameters read"}</b>${f ? `Nothing matches “${esc(S.deviceFilter)}”.` : "Use “Read all” to query the controller."}</div>`}</div>
+    <div class="bar"><input class="field" id="devnames" placeholder="Read parameters by name (comma-separated)" autocomplete="off" spellcheck="false" value="${esc(S.devNames)}">
+      <button class="btn" data-dev-named="${dev.id}" ${!can ? "disabled" : ""}>Read</button></div>
+    <div class="faint" style="font-size:11px;padding:0 16px 10px">Write tests (power, setpoint, mode round trips) are only in the Mac app.</div>`;
+}
+
+function responsesHTML() {
+  const list = S.responses;
+  const sel = list.find(r => r.id === S.responseSel);
+  let detail = `<div class="empty"><b>No responses</b>Run a request from the Overview.</div>`;
+  if (sel) {
+    const json = parseJSON(S.responseText);
+    detail = `<div class="pane-head"><h3 class="mono" style="font-size:14px">${esc(sel.label)}</h3>
+      <span class="muted">${clock(atDevice(sel.at))} · ${sel.bytes} bytes</span>
+      <button class="btn small" data-act="copy-response">Copy</button></div>
+      ${sel.error ? `<div class="problem err" style="padding:10px 16px">${esc(sel.error)}</div>` : ""}
+      <pre class="json">${esc(json ? JSON.stringify(json, null, 2) : S.responseText)}</pre>`;
+  } else if (list.length) detail = `<div class="empty">Select a response.</div>`;
+  return `<div class="pane-head"><h3>Responses</h3><button class="btn small" data-act="responses-reload">Reload</button></div>
+    <div class="resp"><div class="list">${list.map(r => `<button data-resp="${r.id}" class="${r.id === S.responseSel ? "on" : ""}">
+      <div class="mono" style="font-size:12px">${esc(r.label)}</div>
+      <div class="muted" style="font-size:11px">${clock(atDevice(r.at))} · ${r.state === "failed" ? "failed" : r.bytes + " bytes"}</div></button>`).join("")}</div>
+    <div class="detail">${detail}</div></div>`;
+}
+
+function logHTML() {
+  const f = S.logFilter;
+  const kinds = { all: null, tx: "t", rx: "r", errors: "e" };
+  const entries = S.log.filter(e => !kinds[f] || e.kind === kinds[f]);
+  const cls = { t: "tx", r: "rx", i: "info", e: "error" }, sym = { t: "↗", r: "↙", i: "ⓘ", e: "⚠" };
+  return `<div class="pane-head"><h3>Log</h3>
+      <div class="seg">${["all", "tx", "rx", "errors"].map(k => `<button data-logf="${k}" class="${f === k ? "on" : ""}">${{ all: "All", tx: "Sent", rx: "Received", errors: "Errors" }[k]}</button>`).join("")}</div>
+      <button class="btn small" data-act="log-copy">Copy</button><button class="btn small" data-act="log-clear">Clear</button></div>
+    <div class="pane-body flush log">${entries.length ? entries.map(e => `<div class="${cls[e.kind]}"><span class="t">${clock(atDevice(e.at))}</span><span class="k">${sym[e.kind]}</span><span class="x">${esc(e.text)}</span></div>`).join("") : '<div class="empty"><b>No entries yet</b>The bridge doesn\'t store its log: it streams it here live while Expert Mode is open.</div>'}</div>`;
+}
+
+async function loadResponses(select) {
+  const r = await api("/api/responses");
+  S.offset = Date.now() - r.now;
+  S.responses = r.responses;
+  if (select !== undefined) S.responseSel = select;
+  if (S.responseSel && !S.responses.some(x => x.id === S.responseSel)) S.responseSel = null;
+  S.responseText = S.responseSel ? await api(`/api/response?id=${S.responseSel}`).catch(() => "") : "";
+  renderPane();
+}
+
+// ============================================================================================
+// Events
+// ============================================================================================
+document.addEventListener("click", e => {
+  const t = e.target.closest("button, [data-close], [data-edit]");
+  if ((S.menu || S.notes) && !e.target.closest(".pop") && !["menu", "notes"].includes(t?.dataset.act)) { S.menu = S.notes = false; render(); }
+  if (!t) return;
+  const d = t.dataset;
+  if (d.close !== undefined && e.target === t) { S.sheet = null; render(); return; }
+  if (d.act) {
+    const a = d.act;
+    if (a === "menu") { S.menu = !S.menu; S.notes = false; render(); return; }
+    if (a === "notes") { S.notes = !S.notes; S.menu = false; render(); return; }
+    S.menu = false; S.notes = false;
+    if (a === "expert") { S.view = "expert"; render(); pollLog(); }
+    else if (a === "home") { closeLog(); S.view = "home"; app.innerHTML = ""; render(); }
+    else if (a === "refresh") refresh();
+    else if (a === "search") search();
+    else if (a === "release") release();
+    else if (a === "schedules") { S.sheet = { kind: "list" }; render(); if (!S.schedules && idle()) readSchedules(); }
+    else if (a === "close") { S.sheet = null; render(); }
+    else if (a === "sched-read") readSchedules();
+    else if (a === "sched-new") { const n = nextFree(); if (n !== null) { S.sheet = { kind: "editor", draft: newDraft(n), back: S.view }; render(); } }
+    else if (a === "editor-cancel") { S.sheet = S.view === "expert" ? null : { kind: "list" }; render(); }
+    else if (a === "editor-save") saveDraft();
+    else if (a === "settime") setTime();
+    else if (a === "responses-reload") loadResponses();
+    else if (a === "copy-response") navigator.clipboard?.writeText(S.responseText);
+    else if (a === "log-copy") navigator.clipboard?.writeText(S.log.map(e => `${new Date(atDevice(e.at)).toISOString()} ${e.kind} ${e.text}`).join("\n"));
+    else if (a === "log-clear") { S.log = []; renderPane(); }
+    if (a !== "menu") render();
+    return;
+  }
+  if (d.mode) setMode(+d.mode);
+  else if (d.power) { const z = zones().find(z => z.key === +d.power); if (z) setPower(z, !z.on); }
+  else if (d.sp) { const z = zones().find(z => z.key === +d.key); if (z) changeSetpoint(z, +d.sp); }
+  else if (d.rename) { const z = zones().find(z => z.key === +d.rename); if (z) rename(z); }
+  else if (d.read) readRequest(d.read);
+  else if (d.pane) {
+    S.expertPane = d.pane; S.deviceFilter = "";
+    if (d.pane === "log") S.logJump = true;
+    if (d.pane === "responses") loadResponses().catch(() => {});
+    if (d.pane === "schedules" && !S.schedules && idle()) readSchedules();
+    render();
+  }
+  else if (d.resp) loadResponses(+d.resp).catch(() => {});
+  else if (d.logf) { S.logFilter = d.logf; renderPane(); }
+  else if (d.schedEdit !== undefined || d.edit !== undefined) {
+    if (e.target.closest(".acts") && d.edit !== undefined) return;
+    const s = S.schedules?.list.find(s => s.number === +(d.schedEdit ?? d.edit));
+    if (s && isEditable(s) && canWriteSchedules()) { S.sheet = { kind: "editor", draft: draftFrom(s) }; render(); }
+  }
+  else if (d.schedToggle) { const s = S.schedules?.list.find(s => s.number === +d.schedToggle); if (s) toggleSchedule(s); }
+  else if (d.schedDelete) { const s = S.schedules?.list.find(s => s.number === +d.schedDelete); if (s) deleteSchedule(s); }
+  else if (d.day !== undefined && S.sheet?.draft) { const ds = S.sheet.draft.days, i = +d.day; ds.has(i) ? ds.delete(i) : ds.add(i); render(); }
+  else if (d.powerOpt !== undefined && S.sheet?.draft) { S.sheet.draft.power = d.powerOpt === "1"; render(); }
+  else if (d.edSp && S.sheet?.draft) { const dr = S.sheet.draft; dr.setpoint = Math.min(35, Math.max(10, dr.setpoint + +d.edSp)); render(); }
+  else if (d.devAll) { const dev = S.topology.find(x => x.id === d.devAll); if (dev) readAll(dev); }
+  else if (d.devState) { const dev = S.topology.find(x => x.id === d.devState); if (dev) readNamed(dev, dev.type === "az_zone" ? ZONE_STATE_PARAMS : SYSTEM_STATE_PARAMS); }
+  else if (d.devNamed) {
+    const dev = S.topology.find(x => x.id === d.devNamed);
+    const names = ($("#devnames")?.value || "").split(/[\s,]+/).filter(Boolean);
+    if (dev && names.length) readNamed(dev, names);
+  }
+  else if (d.devCopy) {
+    const dev = S.topology.find(x => x.id === d.devCopy);
+    if (dev) navigator.clipboard?.writeText([...Object.entries(dev.raw), ...Object.entries(S.deviceParams[dev.id] || {})].map(([k, v]) => `${k}\t${v}`).join("\n"));
+  }
+});
+
+document.addEventListener("input", e => {
+  const t = e.target, d = S.sheet?.draft;
+  if (t.id === "devfilter") { S.deviceFilter = t.value; renderPane(); return; }
+  if (t.id === "devnames") { S.devNames = t.value; return; }
+  if (!d) return;
+  if (t.id === "ed-name") { d.name = t.value; S.sheet.error = null; render(); }
+  else if (t.id === "ed-time" && t.value) { const [h, m] = t.value.split(":").map(Number); d.hour = h; d.minutes = m; }
+});
+document.addEventListener("change", e => {
+  const t = e.target, d = S.sheet?.draft;
+  if (!d) return;
+  if (t.id === "ed-enabled") d.enabled = t.checked;
+  else if (t.id === "ed-usesp") d.useSetpoint = t.checked;
+  else if (t.id === "ed-mode") d.mode = t.value === "" ? null : +t.value;
+  else if (t.dataset.zone) { const k = +t.dataset.zone; t.checked ? d.zones.add(k) : d.zones.delete(k); }
+  render();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "devnames") $("[data-dev-named]")?.click();
+  if (e.key === "Escape") { if (S.menu || S.notes) S.menu = S.notes = false; else if (S.sheet) S.sheet = S.sheet.kind === "editor" && S.view !== "expert" ? { kind: "list" } : null; render(); }
+});
+
+// Device clock, every second in Overview.
+function tickClock() { const c = $("#devclock"); if (c) c.textContent = new Date().toLocaleString(); }
+setInterval(tickClock, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+poll();
+</script>
+</body>
+</html>

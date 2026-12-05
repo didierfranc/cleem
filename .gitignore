@@ -1,0 +1,27 @@
+# Raw Bluetooth captures (may include other devices)
+captures/
+*.pklg
+*.btsnoop
+*.log
+
+# Downloaded APKs and extractions
+apk/
+*.apk
+*.xapk
+
+# Build output
+build/
+.build/
+.swiftpm/
+DerivedData/
+bridge/.pio/
+bridge/src/web_index.h
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+
+# Local signing (Apple team, bundle id)
+app/Config/Signing.local.xcconfig
+
+.DS_Store
